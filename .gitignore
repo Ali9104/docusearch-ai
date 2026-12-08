@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Variables d'environnement
+.env
+
+# IDE
+.vscode/
+.idea/
+
+# Modèles IA et cache
+.cache/
+models/
+
+# Données locales
+mongo_data/
+uploads/
+
+# Logs
+*.log
+
+# Système
+.DS_Store
+Thumbs.db
