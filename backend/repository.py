@@ -1,11 +1,12 @@
 
 """Document and chunk persistence operations."""
-
+import math
+from backend.config import EMBEDDING_DIMENSION
 from datetime import datetime, timezone
 from typing import Any
 
 from bson import ObjectId
-from bson.errors import InvalidId
+
 from pymongo.errors import DuplicateKeyError
 
 from backend.database import get_database
@@ -16,12 +17,17 @@ class DuplicateDocumentError(Exception):
 
 
 def to_object_id(document_id: str | ObjectId) -> ObjectId:
-    """Convert a document identifier to a MongoDB ObjectId."""
-    try:
-        return ObjectId(document_id)
-    except (InvalidId, TypeError) as exc:
-        raise ValueError("Invalid document identifier.") from exc
+    """Validate and convert a MongoDB identifier."""
+    if isinstance(document_id, ObjectId):
+        return document_id
 
+    if not isinstance(document_id, str):
+        raise ValueError("Invalid document identifier.")
+
+    if not ObjectId.is_valid(document_id):
+        raise ValueError("Invalid document identifier.")
+
+    return ObjectId(document_id)
 
 # ==================== DOCUMENTS ====================
 
@@ -44,6 +50,25 @@ def get_document(document_id: str) -> dict | None:
     """Retrieve a document by its identifier."""
     return get_database().documents.find_one(
         {"_id": to_object_id(document_id)}
+    )
+
+def get_documents_by_ids(
+    document_ids: list[str | ObjectId],
+) -> list[dict]:
+    """Retrieve document metadata in a single query."""
+    if not document_ids:
+        return []
+
+    object_ids = list({
+        to_object_id(document_id)
+        for document_id in document_ids
+    })
+
+    return list(
+        get_database().documents.find(
+            {"_id": {"$in": object_ids}},
+            {"content": 0},
+        )
     )
 
 
@@ -110,7 +135,26 @@ def delete_document(document_id: str) -> bool:
 
 
 # ====================== CHUNKS ======================
+def validate_embedding(embedding: list) -> None:
+    """Validate an embedding before database insertion."""
+    if not isinstance(embedding, list):
+        raise ValueError("Embedding must be a list.")
 
+    if len(embedding) != EMBEDDING_DIMENSION:
+        raise ValueError(
+            f"Embedding must contain "
+            f"{EMBEDDING_DIMENSION} dimensions."
+        )
+
+    for value in embedding:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(
+                "Embedding must contain finite numeric values."
+            )
 
 def insert_chunks(document_id: str, chunks: list[dict]) -> int:
     """Store the text chunks and their embeddings."""
@@ -122,6 +166,16 @@ def insert_chunks(document_id: str, chunks: list[dict]) -> int:
 
     if not db.documents.find_one({"_id": object_id}, {"_id": 1}):
         raise ValueError("Document does not exist.")
+
+    # Validate chunks before insertion
+    for chunk in chunks:
+        if not isinstance(chunk.get("text"), str):
+            raise ValueError("Chunk text must be a string.")
+
+        if not chunk["text"].strip():
+            raise ValueError("Chunk text cannot be empty.")
+
+        validate_embedding(chunk.get("embedding"))
 
     records = [
         {
@@ -146,24 +200,38 @@ def get_document_chunks(document_id: str) -> list[dict]:
     )
 
 
-def get_all_chunks(category: str | None = None) -> list[dict]:
-    """Retrieve chunks for semantic search."""
+def get_all_chunks(
+    category: str | None = None,
+) -> list[dict]:
+    """Retrieve only fields required for semantic ranking."""
     db = get_database()
 
-    if not category:
-        return list(db.chunks.find())
+    filters = {}
 
-    document_ids = db.documents.distinct(
-        "_id", {"category": category}
-    )
+    if category:
+        document_ids = db.documents.distinct(
+            "_id",
+            {"category": category},
+        )
+
+        if not document_ids:
+            return []
+
+        filters["document_id"] = {
+            "$in": document_ids
+        }
+
+    projection = {
+        "_id": 0,
+        "document_id": 1,
+        "chunk_index": 1,
+        "text": 1,
+        "embedding": 1,
+    }
 
     return list(
-        db.chunks.find(
-            {"document_id": {"$in": document_ids}}
-        )
+        db.chunks.find(filters, projection)
     )
-
-
 # ==================== STATISTICS ====================
 
 

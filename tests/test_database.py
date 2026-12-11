@@ -196,3 +196,79 @@ def test_empty_statistics(test_db):
     assert stats["total_documents"] == 0
     assert stats["total_chunks"] == 0
     assert stats["total_words"] == 0
+
+
+def test_bulk_document_retrieval(test_db, sample_document):
+    first_id = repository.create_document(sample_document)
+
+    second_document = {
+        **sample_document,
+        "title": "Second document",
+        "file_hash": "second-document-hash",
+    }
+
+    second_id = repository.create_document(second_document)
+
+    results = repository.get_documents_by_ids(
+        [first_id, second_id, first_id]
+    )
+
+    assert len(results) == 2
+    assert all("content" not in doc for doc in results)
+
+
+def test_empty_bulk_retrieval(test_db):
+    assert repository.get_documents_by_ids([]) == []
+
+@pytest.mark.parametrize(
+    "invalid_id",
+    [None, "", "invalid", 123],
+)
+def test_invalid_document_id(invalid_id):
+    with pytest.raises(ValueError):
+        repository.to_object_id(invalid_id)
+
+def test_chunk_projection(test_db, sample_document):
+    document_id = repository.create_document(
+        sample_document
+    )
+
+    repository.insert_chunks(
+        document_id,
+        [{
+            "text": "MongoDB",
+            "embedding": [0.1] * 384,
+        }],
+    )
+
+    chunks = repository.get_all_chunks("Informatique")
+
+    assert len(chunks) == 1
+
+    assert set(chunks[0]) == {
+        "document_id",
+        "chunk_index",
+        "text",
+        "embedding",
+    }
+
+    assert repository.get_all_chunks("Sport") == []
+
+@pytest.mark.parametrize(
+    "embedding",
+    [
+        [],
+        [0.1] * 383,
+        [0.1] * 385,
+        ["invalid"] * 384,
+        [float("nan")] * 384,
+        [float("inf")] * 384,
+    ],
+)
+def test_invalid_embedding(embedding):
+    with pytest.raises(ValueError):
+        repository.validate_embedding(embedding)
+
+
+def test_valid_embedding():
+    repository.validate_embedding([0.1] * 384)
