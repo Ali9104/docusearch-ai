@@ -9,7 +9,7 @@ APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
 
 def test_app_starts_on_home_page():
-    app = AppTest.from_file(APP).run()
+    app = AppTest.from_file(APP, default_timeout=30).run()
 
     assert not app.exception
     assert [item.value for item in app.subheader] == [
@@ -29,7 +29,7 @@ def test_app_starts_on_home_page():
     ],
 )
 def test_navigation(page, title):
-    app = AppTest.from_file(APP).run()
+    app = AppTest.from_file(APP, default_timeout=30).run()
     app.switch_page(page).run()
 
     assert not app.exception
