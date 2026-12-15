@@ -29,3 +29,6 @@ uploads/
 # Système
 .DS_Store
 Thumbs.db
+
+# Secrets Streamlit
+.streamlit/secrets.toml

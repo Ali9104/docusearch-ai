@@ -1,0 +1,5 @@
+Routing and network segmentation
+
+Routers forward packets between networks using routing tables. Subnets divide address spaces into manageable segments. VLANs provide logical separation at the data link layer.
+
+A campus network can separate student devices, administrative systems and servers. Routing and access policies control communication between segments. Monitoring latency, packet loss and interface utilization helps diagnose network problems.

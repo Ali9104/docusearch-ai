@@ -1,0 +1,5 @@
+TF-IDF and extractive summarization
+
+Term frequency measures how often a term occurs, while inverse document frequency reduces the weight of terms common across a corpus. TF-IDF is useful for keyword extraction and lexical representation.
+
+An extractive summarizer selects existing sentences instead of generating new claims. Sentence vectors can be compared with a document centroid. The resulting summary may omit important details, especially when the original text contains multiple unrelated themes.
