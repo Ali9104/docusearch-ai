@@ -1,0 +1,5 @@
+Distributed analytics with Spark
+
+Apache Spark executes distributed computations using a driver and executors. DataFrames provide structured operations that can be optimized by the execution engine. Lazy transformations are evaluated when an action requires results.
+
+A data engineering pipeline may clean records, join datasets and aggregate metrics. Shuffles can be expensive because they transfer data across partitions. Caching reused intermediate results may improve performance when sufficient memory is available.

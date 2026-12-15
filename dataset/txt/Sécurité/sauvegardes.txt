@@ -1,0 +1,5 @@
+Backup and disaster recovery
+
+Backups preserve copies of information so that systems can recover after accidental deletion, hardware failure or ransomware. Recovery point objectives define acceptable data loss, while recovery time objectives define acceptable downtime.
+
+Organizations should keep isolated backup copies and regularly test restoration. A backup that has never been restored may not meet operational needs. Access controls and retention policies protect copies from unauthorized modification.

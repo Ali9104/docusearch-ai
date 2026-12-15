@@ -1,0 +1,5 @@
+Cloud service models
+
+Infrastructure as a Service provides virtual infrastructure. Platform as a Service offers a managed environment for deploying applications. Software as a Service delivers a complete application to users.
+
+The shared responsibility model varies by service. Customers still need to manage appropriate access permissions and protect their information. Cost monitoring and recovery planning remain important even when infrastructure is managed by a provider.

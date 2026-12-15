@@ -1,0 +1,5 @@
+Distributed storage with Cassandra
+
+Apache Cassandra distributes rows across nodes using partition keys. Replication keeps copies of data on multiple machines. Consistency levels determine how many replicas must acknowledge an operation.
+
+A telemetry platform can partition measurements by device and time period. Query patterns should guide schema design. Large or uneven partitions may create hotspots, so monitoring distribution is essential.
