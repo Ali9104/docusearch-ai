@@ -13,19 +13,20 @@ def test_app_starts_on_home_page():
 
     assert not app.exception
     assert [item.value for item in app.subheader] == [
-        "📥 Importer",
-        "🔎 Rechercher",
-        "📚 Organiser",
+        "🔎 Smart Search",
+        "📚 Bibliothèque",
+        "📊 Analytics",
     ]
 
 
 @pytest.mark.parametrize(
     ("page", "title"),
     [
-        ("pages/4_Statistiques.py", "Tableau de bord"),
         ("pages/1_Importation.py", "Importation"),
-        ("pages/3_Recherche.py", "Recherche"),
         ("pages/2_Bibliotheque.py", "Bibliothèque"),
+        ("pages/3_Recherche.py", "Smart Search"),
+        ("pages/7_Analytics.py", "Analytics & évaluation"),
+        ("pages/8_Parametres.py", "Paramètres & diagnostic"),
     ],
 )
 def test_navigation(page, title):

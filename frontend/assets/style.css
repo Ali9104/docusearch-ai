@@ -1,17 +1,222 @@
+/* ===== DocuSearch AI — design tokens ===== */
+:root {
+    --ds-primary: #4F46E5;
+    --ds-primary-dark: #312E81;
+    --ds-primary-soft: #EEF2FF;
+    --ds-ink: #0F172A;
+    --ds-muted: #64748B;
+    --ds-border: #E2E8F0;
+    --ds-surface: #FFFFFF;
+    --ds-success: #059669;
+    --ds-warning: #D97706;
+    --ds-danger: #DC2626;
+    --ds-info: #0284C7;
+    --ds-radius: 14px;
+}
+
+/* ===== Layout ===== */
+.block-container {
+    padding-top: 2.2rem;
+    max-width: 1280px;
+}
+
+h1, h2, h3, h4 {
+    letter-spacing: -0.01em;
+}
+
+/* ===== Hero ===== */
 .ds-hero {
-    padding: 2rem 2.25rem;
-    border-radius: 16px;
-    background: linear-gradient(135deg, #312E81, #4F46E5);
-    margin-bottom: 1.5rem;
+    padding: 2.1rem 2.4rem;
+    border-radius: 18px;
+    background:
+        radial-gradient(circle at 90% 10%, rgba(129, 140, 248, 0.55), transparent 45%),
+        linear-gradient(135deg, #1E1B4B 0%, #312E81 45%, #4F46E5 100%);
+    margin-bottom: 1.6rem;
+    box-shadow: 0 18px 40px -24px rgba(49, 46, 129, 0.65);
 }
 
 .ds-hero h1 {
     color: #FFFFFF;
-    padding: 0 0 0.5rem 0;
+    padding: 0.2rem 0 0.5rem 0;
+    font-size: 2.3rem;
 }
 
 .ds-hero p {
     color: #E0E7FF;
     margin: 0;
     font-size: 1.05rem;
+    max-width: 52rem;
+}
+
+.ds-eyebrow {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #C7D2FE;
+}
+
+.ds-eyebrow-dark {
+    color: var(--ds-primary);
+    margin-bottom: -0.6rem;
+}
+
+/* ===== Metrics & containers ===== */
+div[data-testid="stMetric"] {
+    background: var(--ds-surface);
+    border-radius: var(--ds-radius);
+    padding: 0.9rem 1rem;
+}
+
+div[data-testid="stMetricValue"] {
+    font-weight: 700;
+    color: var(--ds-ink);
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: var(--ds-radius);
+}
+
+/* ===== Badges & chips ===== */
+.ds-badge {
+    display: inline-block;
+    padding: 0.18rem 0.6rem;
+    margin: 0 0.25rem 0.25rem 0;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.4;
+    border: 1px solid transparent;
+}
+
+.ds-badge-neutral { background: #F1F5F9; color: #334155; border-color: #E2E8F0; }
+.ds-badge-primary { background: var(--ds-primary-soft); color: var(--ds-primary-dark); border-color: #C7D2FE; }
+.ds-badge-success { background: #ECFDF5; color: #047857; border-color: #A7F3D0; }
+.ds-badge-warning { background: #FFFBEB; color: #B45309; border-color: #FDE68A; }
+.ds-badge-danger  { background: #FEF2F2; color: #B91C1C; border-color: #FECACA; }
+.ds-badge-info    { background: #F0F9FF; color: #0369A1; border-color: #BAE6FD; }
+
+.ds-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0.25rem 0 0.5rem 0;
+}
+
+.ds-chip {
+    padding: 0.15rem 0.6rem;
+    border-radius: 8px;
+    background: #F8FAFC;
+    border: 1px solid var(--ds-border);
+    font-size: 0.8rem;
+    color: #334155;
+}
+
+/* ===== Passages & citations ===== */
+.ds-passage {
+    border-left: 3px solid var(--ds-primary);
+    background: #F8FAFC;
+    padding: 0.7rem 0.9rem;
+    border-radius: 0 10px 10px 0;
+    margin: 0.35rem 0 0.6rem 0;
+    font-size: 0.93rem;
+    line-height: 1.55;
+    color: #1E293B;
+}
+
+.ds-passage-ref {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--ds-primary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 0.3rem;
+}
+
+.ds-passage mark, .ds-answer mark {
+    background: #FEF08A;
+    padding: 0 0.1rem;
+    border-radius: 3px;
+}
+
+.ds-answer {
+    font-size: 1.02rem;
+    line-height: 1.65;
+}
+
+.ds-cite {
+    display: inline-block;
+    min-width: 1.35rem;
+    padding: 0 0.35rem;
+    margin: 0 0.1rem;
+    border-radius: 6px;
+    background: var(--ds-primary-soft);
+    color: var(--ds-primary-dark);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-align: center;
+    vertical-align: 1px;
+}
+
+.ds-cite-invalid {
+    background: #FEE2E2;
+    color: #B91C1C;
+}
+
+.ds-unsupported {
+    text-decoration: underline wavy #F59E0B;
+    text-underline-offset: 3px;
+}
+
+/* ===== Feature cards ===== */
+.ds-feature-icon {
+    font-size: 1.6rem;
+}
+
+.ds-small {
+    font-size: 0.82rem;
+    color: var(--ds-muted);
+}
+
+.ds-gauge {
+    height: 10px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #14B8A6 0%, #818CF8 50%, #0EA5E9 100%);
+    position: relative;
+    margin: 0.6rem 0 0.3rem 0;
+}
+
+.ds-gauge-marker {
+    position: absolute;
+    top: -5px;
+    width: 4px;
+    height: 20px;
+    border-radius: 2px;
+    background: var(--ds-ink);
+}
+
+.ds-gauge-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--ds-muted);
+}
+
+/* ===== Sidebar ===== */
+section[data-testid="stSidebar"] .ds-status {
+    font-size: 0.8rem;
+    line-height: 1.7;
+}
+
+/* ===== Cited passage inside a page ===== */
+mark.ds-cited {
+    background: #FDE68A;
+    padding: 0.05rem 0.15rem;
+    border-radius: 4px;
+    box-shadow: inset 0 -2px 0 #F59E0B;
+}
+
+.ds-passage {
+    white-space: pre-line;
 }

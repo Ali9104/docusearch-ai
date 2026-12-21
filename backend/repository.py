@@ -1,15 +1,32 @@
 
-"""Document and chunk persistence operations."""
+"""Document, chunk, original-file and log persistence operations."""
+import functools
 import math
-from backend.config import EMBEDDING_DIMENSION
 from datetime import datetime, timezone
 from typing import Any
 
+import gridfs
 from bson import ObjectId
-
 from pymongo.errors import DuplicateKeyError
 
-from backend.database import get_database
+from backend.config import EMBEDDING_DIMENSION
+from backend.database import commit, get_database
+
+ORIGINALS = ("originals.files", "originals.chunks")
+ALL_DATA = ("documents", "chunks", *ORIGINALS)
+
+
+def persists(*collections: str):
+    """Persist the collections a write touches (embedded store only)."""
+    def decorator(function):
+        @functools.wraps(function)
+        def wrapper(*args, **kwargs):
+            try:
+                return function(*args, **kwargs)
+            finally:
+                commit(*collections)
+        return wrapper
+    return decorator
 
 
 class DuplicateDocumentError(Exception):
@@ -32,6 +49,7 @@ def to_object_id(document_id: str | ObjectId) -> ObjectId:
 # ==================== DOCUMENTS ====================
 
 
+@persists("documents")
 def create_document(document: dict[str, Any]) -> str:
     """Insert a document and return its identifier."""
     data = document.copy()
@@ -101,6 +119,7 @@ def list_documents(
     return list(cursor)
 
 
+@persists("documents")
 def update_document(document_id: str, metadata: dict) -> bool:
     """Update authorized document metadata."""
     allowed_fields = {"title", "category"}
@@ -122,16 +141,77 @@ def update_document(document_id: str, metadata: dict) -> bool:
     return result.matched_count > 0
 
 
+@persists(*ALL_DATA)
 def delete_document(document_id: str) -> bool:
-    """Delete a document and its associated chunks."""
+    """Delete a document, its chunks and its original file."""
     db = get_database()
     object_id = to_object_id(document_id)
 
     db.chunks.delete_many({"document_id": object_id})
 
+    document = db.documents.find_one({"_id": object_id}, {"file_id": 1})
+    if document and document.get("file_id"):
+        delete_original_file(document["file_id"])
+
     result = db.documents.delete_one({"_id": object_id})
 
     return result.deleted_count > 0
+
+
+@persists("documents")
+def set_document_fields(document_id: str, fields: dict) -> bool:
+    """Internal update of computed fields (summary cache, index metadata)."""
+    if not fields:
+        return False
+    result = get_database().documents.update_one(
+        {"_id": to_object_id(document_id)},
+        {"$set": fields},
+    )
+    return result.matched_count > 0
+
+
+def iter_documents_with_content(
+    document_ids: list[str] | None = None,
+) -> list[dict]:
+    """Return full documents (with content), optionally restricted to ids."""
+    query = {}
+    if document_ids:
+        query["_id"] = {"$in": [to_object_id(i) for i in document_ids]}
+    return list(get_database().documents.find(query).sort("created_at", 1))
+
+
+# ================== ORIGINAL FILES (GridFS) ==================
+
+
+def _fs() -> gridfs.GridFS:
+    return gridfs.GridFS(get_database(), collection="originals")
+
+
+@persists(*ORIGINALS)
+def store_original_file(
+    file_bytes: bytes,
+    filename: str,
+    content_type: str,
+) -> ObjectId:
+    """Keep the original upload so users can verify citations."""
+    return _fs().put(file_bytes, filename=filename, contentType=content_type)
+
+
+def get_original_file(file_id: str | ObjectId) -> bytes | None:
+    """Return the original bytes of an uploaded document."""
+    try:
+        return _fs().get(to_object_id(file_id)).read()
+    except gridfs.errors.NoFile:
+        return None
+
+
+@persists(*ORIGINALS)
+def delete_original_file(file_id: str | ObjectId) -> None:
+    """Remove an original file (ignored when it is missing)."""
+    try:
+        _fs().delete(to_object_id(file_id))
+    except gridfs.errors.NoFile:
+        pass
 
 
 # ====================== CHUNKS ======================
@@ -156,6 +236,7 @@ def validate_embedding(embedding: list) -> None:
                 "Embedding must contain finite numeric values."
             )
 
+@persists("chunks")
 def insert_chunks(document_id: str, chunks: list[dict]) -> int:
     """Store the text chunks and their embeddings."""
     if not chunks:
@@ -189,6 +270,15 @@ def insert_chunks(document_id: str, chunks: list[dict]) -> int:
     result = db.chunks.insert_many(records)
 
     return len(result.inserted_ids)
+
+
+@persists("chunks")
+def replace_chunks(document_id: str, chunks: list[dict]) -> int:
+    """Re-index a document: delete its chunks and insert the new ones."""
+    get_database().chunks.delete_many(
+        {"document_id": to_object_id(document_id)}
+    )
+    return insert_chunks(document_id, chunks)
 
 
 def get_document_chunks(document_id: str) -> list[dict]:
@@ -227,6 +317,7 @@ def get_all_chunks(
         "chunk_index": 1,
         "text": 1,
         "embedding": 1,
+        "page": 1,
     }
 
     return list(
@@ -250,6 +341,12 @@ def get_statistics() -> dict:
                             "total_words": {
                                 "$sum": "$word_count"
                             },
+                            "total_pages": {
+                                "$sum": {"$ifNull": ["$metadata.page_count", 1]}
+                            },
+                            "total_size": {
+                                "$sum": {"$ifNull": ["$file_size", 0]}
+                            },
                         }
                     }
                 ],
@@ -257,6 +354,15 @@ def get_statistics() -> dict:
                     {
                         "$group": {
                             "_id": "$category",
+                            "count": {"$sum": 1},
+                        }
+                    },
+                    {"$sort": {"count": -1}},
+                ],
+                "by_language": [
+                    {
+                        "$group": {
+                            "_id": {"$ifNull": ["$metadata.language", "unknown"]},
                             "count": {"$sum": 1},
                         }
                     },
@@ -282,7 +388,13 @@ def get_statistics() -> dict:
     return {
         "total_documents": totals.get("total_documents", 0),
         "total_words": totals.get("total_words", 0),
+        "total_pages": totals.get("total_pages", 0),
+        "total_size": totals.get("total_size", 0),
         "total_chunks": db.chunks.count_documents({}),
+        "by_language": [
+            {"language": item["_id"], "count": item["count"]}
+            for item in result.get("by_language", [])
+        ],
         "by_category": [
             {"category": item["_id"], "count": item["count"]}
             for item in result.get("by_category", [])
@@ -292,3 +404,56 @@ def get_statistics() -> dict:
             for item in result.get("by_format", [])
         ],
     }
+
+
+def get_corpus_signature() -> tuple:
+    """Cheap fingerprint used to invalidate in-memory search indexes."""
+    db = get_database()
+    last = db.documents.find_one(
+        {}, {"_id": 1, "index_version": 1}, sort=[("_id", -1)]
+    )
+    reindexed = db.documents.find_one(
+        {"indexed_at": {"$exists": True}},
+        {"indexed_at": 1},
+        sort=[("indexed_at", -1)],
+    )
+    return (
+        db.documents.count_documents({}),
+        db.chunks.count_documents({}),
+        str(last["_id"]) if last else None,
+        str(reindexed["indexed_at"]) if reindexed else None,
+    )
+
+
+def count_outdated_documents(index_version: int) -> int:
+    """Documents whose passages predate the current indexing scheme."""
+    return get_database().documents.count_documents({
+        "$or": [
+            {"index_version": {"$exists": False}},
+            {"index_version": {"$lt": index_version}},
+        ]
+    })
+
+
+# ==================== ACTIVITY LOGS ====================
+
+
+@persists("activity_logs")
+def log_event(kind: str, payload: dict) -> None:
+    """Record a search / summary / question event for the analytics page."""
+    get_database().activity_logs.insert_one({
+        "kind": kind,
+        "created_at": datetime.now(timezone.utc),
+        **payload,
+    })
+
+
+def get_activity(kind: str | None = None, limit: int = 2000) -> list[dict]:
+    """Return the most recent activity events."""
+    query = {"kind": kind} if kind else {}
+    return list(
+        get_database()
+        .activity_logs.find(query, {"_id": 0})
+        .sort("created_at", -1)
+        .limit(limit)
+    )

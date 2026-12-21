@@ -3,16 +3,24 @@
 
 import streamlit as st
 
+from backend import repository
 from backend.services import (
     list_documents,
     get_document,
+    get_document_pages,
+    get_original_file,
     update_document,
     delete_document,
     get_statistics,
 )
+from backend.services import INDEX_VERSION
+from frontend.components import badge, chips, page_header, page_reference, passage_box, source_viewer
 
-st.title("Bibliothèque")
-st.caption("Consultez et gérez vos documents indexés.")
+page_header(
+    "Bibliothèque",
+    "Consultez vos documents page par page, leurs passages indexés et leurs fichiers originaux.",
+    eyebrow="Documents",
+)
 
 try:
     stats = get_statistics()
@@ -30,7 +38,7 @@ try:
     )
 
     keyword = col2.text_input(
-        "Filtrer par titre",
+        "Filtrer par titre ou mot-clé",
         placeholder="Exemple : MongoDB",
     )
 
@@ -45,9 +53,11 @@ except Exception as exc:
     st.stop()
 
 if keyword:
+    needle = keyword.lower()
     documents = [
         doc for doc in documents
-        if keyword.lower() in doc["title"].lower()
+        if needle in doc["title"].lower()
+        or any(needle in kw.lower() for kw in doc.get("keywords", []))
     ]
 
 message = st.session_state.pop("library_message", None)
@@ -67,13 +77,16 @@ st.dataframe(
             "Titre": doc["title"],
             "Catégorie": doc["category"],
             "Format": doc["format"].upper(),
+            "Pages": (doc.get("metadata") or {}).get("page_count", "—"),
+            "Langue": (doc.get("metadata") or {}).get("language", "—"),
             "Mots": doc["word_count"],
+            "Index": "à jour" if doc.get("index_version", 1) >= INDEX_VERSION else "à ré-indexer",
             "Fichier": doc["filename"],
         }
         for doc in documents
     ],
     hide_index=True,
-    use_container_width=True,
+    width="stretch",
 )
 
 st.divider()
@@ -106,15 +119,26 @@ with st.container(border=True):
 
     st.subheader(document["title"])
 
-    col1, col2, col3 = st.columns(3)
+    metadata = document.get("metadata") or {}
+    col1, col2, col3, col4 = st.columns(4)
 
     col1.metric("Format", document["format"].upper())
     col2.metric("Catégorie", document["category"])
     col3.metric("Nombre de mots", document["word_count"])
+    col4.metric("Pages", metadata.get("page_count", "—"))
 
-    tab1, tab2, tab3 = st.tabs([
+    details = [badge(f"langue : {metadata.get('language', '—')}", "neutral"),
+               badge(f"{document.get('file_size', 0) / 1024:.1f} Ko", "neutral")]
+    if metadata.get("author"):
+        details.append(badge(f"auteur : {metadata['author']}", "neutral"))
+    if metadata.get("created"):
+        details.append(badge(f"créé le {metadata['created']}", "neutral"))
+    st.markdown(" ".join(details), unsafe_allow_html=True)
+
+    tab1, tab_pages, tab2, tab3 = st.tabs([
         "Résumé et mots-clés",
-        "Texte intégral",
+        "Pages et passages",
+        "Texte intégral et original",
         "Gestion du document",
     ])
 
@@ -132,9 +156,35 @@ with st.container(border=True):
         keywords = document.get("keywords", [])
 
         if keywords:
-            st.write(" • ".join(keywords))
+            chips(keywords)
         else:
             st.caption("Aucun mot-clé disponible.")
+
+    with tab_pages:
+        pages = get_document_pages(selected_id)
+        chunks = repository.get_document_chunks(selected_id)
+        st.caption(f"{len(pages)} page(s) avec du texte · {len(chunks)} passage(s) indexé(s)")
+        if pages:
+            numbers = [p["page"] for p in pages]
+            chosen = st.select_slider("Page", options=numbers, value=numbers[0],
+                                      format_func=lambda n: page_reference(n)) if len(numbers) > 1 else numbers[0]
+            page = next(p for p in pages if p["page"] == chosen)
+            view = "text"
+            if document["format"] == "pdf" and document.get("file_id") and chosen:
+                view = st.segmented_control(
+                    "Affichage", ["original", "text"], default="original",
+                    format_func={"original": "Page originale", "text": "Texte extrait"}.get,
+                    key=f"view_{selected_id}",
+                ) or "original"
+            if view == "original":
+                source_viewer(selected_id, chosen, "", "", document["title"])
+            else:
+                passage_box(page["text"], "", f"Page {page['page'] or '—'}")
+            page_chunks = [c for c in chunks if c.get("page") == chosen] or (chunks if chosen is None else [])
+            with st.expander(f"{len(page_chunks)} passage(s) indexé(s) sur cette page"):
+                for chunk in page_chunks:
+                    st.markdown(badge(f"passage #{chunk['chunk_index']}", "info"), unsafe_allow_html=True)
+                    st.write(chunk["text"])
 
     with tab2:
 
@@ -148,12 +198,24 @@ with st.container(border=True):
             key=f"content_{selected_id}",
         )
 
-        st.download_button(
+        left, right = st.columns(2)
+        left.download_button(
             "Télécharger le texte extrait",
             data=content.encode("utf-8"),
             file_name=f"{document['title']}.txt",
             mime="text/plain",
         )
+
+        original = get_original_file(selected_id)
+        if original:
+            data, filename, mime = original
+            right.download_button(
+                "Télécharger le fichier original",
+                data=data, file_name=filename, mime=mime,
+                icon=":material/download:",
+            )
+        else:
+            right.caption("Fichier original non conservé (document importé avant cette version).")
 
     with tab3:
 
@@ -206,8 +268,8 @@ with st.container(border=True):
         st.markdown("#### Supprimer le document")
 
         st.warning(
-            "La suppression efface le document "
-            "et ses passages vectorisés de MongoDB."
+            "La suppression efface le document, ses passages vectorisés "
+            "et son fichier original de MongoDB."
         )
 
         confirmed = st.checkbox(

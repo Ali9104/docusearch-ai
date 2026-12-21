@@ -1,21 +1,10 @@
 
 """Unit tests for document extraction and cleaning."""
 
-import pymupdf
 import pytest
 
 from processing.document_loader import clean_text, extract_text
-
-
-def create_pdf(*pages):
-    """Generate an in-memory PDF for testing."""
-    with pymupdf.open() as document:
-        for content in pages:
-            page = document.new_page()
-            if content:
-                page.insert_text((72, 72), content)
-
-        return document.tobytes()
+from tests.pdf_utils import make_pdf as create_pdf
 
 
 class TestCleanText:

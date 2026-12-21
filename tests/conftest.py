@@ -1,7 +1,14 @@
 """Faux modèle pour tester la logique sans télécharger le vrai."""
 
+import os
+import tempfile
+
 import numpy as np
 import pytest
+
+# The embedded store (used when no MongoDB server answers) must never write
+# test databases into the project folder.
+os.environ.setdefault("LOCAL_DATA_DIR", tempfile.mkdtemp(prefix="docusearch_tests_"))
 
 from ai import embeddings
 

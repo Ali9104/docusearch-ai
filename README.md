@@ -1,7 +1,7 @@
 
 # DocuSearch AI
 
-## Plateforme intelligente de recherche et d'analyse documentaire basée sur l'intelligence artificielle
+## Plateforme de gestion documentaire et de recherche intelligente
 
 Mini-projet du module NoSQL réalisé dans le cadre du Master Big Data, Intelligence Artificielle et Applications Avancées.
 
@@ -9,394 +9,155 @@ Mini-projet du module NoSQL réalisé dans le cadre du Master Big Data, Intellig
 
 ## 1. Présentation
 
-DocuSearch AI est une application de gestion et de recherche documentaire permettant d'importer, d'analyser, d'indexer et de rechercher des documents PDF et TXT.
+DocuSearch AI importe des documents PDF et TXT, les découpe en passages qui gardent leur numéro de page, les vectorise localement et les indexe. On peut ensuite :
 
-L'objectif est de faciliter l'accès à l'information sans devoir consulter manuellement chaque document.
+- **gérer** une bibliothèque de documents (métadonnées, résumé et mots-clés automatiques, page originale, téléchargement, modification, suppression) ;
+- **rechercher** avec BM25, des embeddings sémantiques, une fusion hybride RRF ou une fusion adaptative selon la requête, et vérifier chaque passage trouvé sur la page du PDF original ;
+- **mesurer** la qualité des méthodes de recherche sur un jeu de requêtes annoté.
 
-La plateforme combine une recherche textuelle basée sur MongoDB et une recherche sémantique utilisant un modèle d'intelligence artificielle préentraîné.
+Tout fonctionne localement, sans service externe ni modèle génératif.
 
-## 2. Fonctionnalités
+## 2. Démarrage rapide
 
-- Importation de documents PDF et TXT.
-- Extraction et nettoyage automatique du texte.
-- Détection des doublons par empreinte SHA-256.
-- Génération automatique de résumés extractifs.
-- Extraction de mots-clés par TF-IDF.
-- Découpage des documents en passages.
-- Génération de vecteurs de 384 dimensions.
-- Stockage des documents et des embeddings dans MongoDB.
-- Recherche textuelle classique.
-- Recherche sémantique par similarité cosinus.
-- Comparaison des deux méthodes de recherche.
-- Gestion des documents : création, consultation, modification et suppression.
-- Filtrage par catégorie.
-- Tableau de bord interactif.
-- Exportation des statistiques au format CSV.
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows (Linux/macOS : source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env            # Linux/macOS : cp .env.example .env
+streamlit run app.py
+```
 
-## 3. Technologies utilisées
+Depuis le tableau de bord, le bouton **« Importer le corpus du projet »** charge les 18 documents de `dataset/`.
 
-| Technologie | Utilisation |
+**MongoDB est facultatif pour démarrer.** Avec `STORAGE_BACKEND=auto` (valeur par défaut), l'application utilise MongoDB s'il répond. Sinon, elle bascule sur un **stockage local intégré** qui conserve les données dans `data/local_db/` au format BSON. Pour utiliser MongoDB :
+
+```bash
+docker compose up -d              # MongoDB 7 sur 127.0.0.1:27017
+```
+
+La barre latérale et la page **Paramètres & diagnostic** indiquent le stockage actif.
+
+## 3. Fonctionnalités
+
+| Espace | Contenu |
 |---|---|
-| Python 3.11 | Langage principal |
-| MongoDB 7 | Base de données NoSQL |
-| PyMongo | Communication avec MongoDB |
-| Streamlit | Interface utilisateur |
-| Sentence Transformers | Vectorisation sémantique |
-| PyMuPDF | Extraction du texte des PDF |
-| Scikit-learn | Analyse textuelle et TF-IDF |
-| NumPy | Calcul de similarité |
-| Pandas | Manipulation des données |
-| Plotly | Visualisation des statistiques |
-| Docker Compose | Déploiement de MongoDB |
-| Pytest | Tests automatisés |
-| Git et GitHub | Gestion des versions |
+| Tableau de bord | Indicateurs (documents, pages, passages, mots, catégories), répartition par catégorie, langue et format, derniers imports, état de la plateforme |
+| Importation | Import multiple PDF/TXT, catégories, détection des doublons (SHA-256), rapport d'import, ré-indexation, import du corpus de démonstration |
+| Bibliothèque | Filtres, fiche document (métadonnées, résumé, mots-clés), **page originale rendue** ou texte extrait page par page, passages indexés, téléchargement de l'original, modification et suppression |
+| Smart Search | 5 méthodes, résultats par document ou par passage, explication de la décision adaptative, temps par étape, comparaison des méthodes, vérification sur la page originale |
+| Analytics & évaluation | Statistiques de la collection, usage de la recherche, évaluation reproductible des cinq méthodes |
+| Paramètres & diagnostic | Stockage actif, modèle d'embeddings, état de l'index |
 
 ## 4. Architecture
 
-```mermaid
-flowchart TD
-    A[Utilisateur] --> B[Interface Streamlit]
-    B --> C[Services applicatifs]
-    C --> D[Extraction PDF et TXT]
-    D --> E[Analyse textuelle]
-    E --> F[Découpage et vectorisation]
-    F --> G[(MongoDB)]
-    C --> H[Recherche classique]
-    C --> I[Recherche sémantique]
-    H --> G
-    I --> G
-    H --> J[Résultats]
-    I --> J
-    J --> B
-    C --> K[Statistiques]
-    K --> G
+```
+Streamlit (app.py, frontend/, pages/)
+        │
+backend/services.py ─────────── orchestration, validation, journal d'activité
+   │            │
+   │            ├── processing/   extraction page par page, nettoyage, découpage, rendu PDF
+   │            ├── ai/           embeddings (sentence-transformers ou fastembed/ONNX), TF-IDF
+   │            └── engines/      Smart Search (BM25, sémantique, RRF, adaptative)
+   │
+backend/repository.py ── backend/database.py ── MongoDB  ou  stockage local intégré
 ```
 
-L'application repose sur une architecture modulaire séparant l'interface utilisateur, la logique métier, le traitement documentaire, l'intelligence artificielle et la persistance des données.
+- **MongoDB reste la source de vérité** : collections `documents`, `chunks` (texte, page, embedding de 384 dimensions), `activity_logs` et fichiers originaux dans GridFS (`originals`).
+- **Index en mémoire** (`engines/retrieval/index.py`) : un index inversé BM25 et une matrice d'embeddings normalisés sont construits à partir de la base, puis reconstruits automatiquement quand le corpus change.
+- **Stockage local intégré** (`backend/local_store.py`) : même API pymongo (via `mongomock`), persistance après chaque écriture dans `data/local_db/<base>/<collection>.bson`. L'opérateur `$text`, absent de ce mode, est remplacé par un équivalent local qui reproduit les mêmes règles : poids titre 5 / contenu 1, insensibilité à la casse et aux accents, expressions exactes, exclusions.
 
-## 5. Structure du projet
+## 5. Traitement des documents
 
-```text
-docusearch-ai/
-├── ai/
-│   ├── analysis.py
-│   ├── embeddings.py
-│   └── semantic_search.py
-├── backend/
-│   ├── config.py
-│   ├── database.py
-│   ├── repository.py
-│   ├── search.py
-│   └── services.py
-├── processing/
-│   └── document_loader.py
-├── frontend/
-│   ├── assets/
-│   ├── components.py
-│   └── home.py
-├── pages/
-│   ├── 1_Importation.py
-│   ├── 2_Bibliotheque.py
-│   ├── 3_Recherche.py
-│   └── 4_Statistiques.py
-├── dataset/
-│   ├── pdf/
-│   └── txt/
-├── docs/
-├── tests/
-├── .streamlit/
-├── .env.example
-├── .gitignore
-├── app.py
-├── import_dataset.py
-├── benchmark_search.py
-├── docker-compose.yml
-├── requirements.txt
-└── README.md
+1. Validation (format, taille, fichier vide) et détection des doublons par SHA-256.
+2. Extraction **page par page** : PyMuPDF, avec repli sur pypdf ; les TXT sont décodés en UTF-8, cp1252 ou latin-1.
+3. Nettoyage : normalisation Unicode, caractères de contrôle, césures en fin de ligne, espaces. Les titres et les fins de paragraphe sont conservés comme séparateurs pour ne jamais coller un titre à la phrase suivante.
+4. Métadonnées : nombre de pages, langue (français/anglais), auteur, titre et date du PDF.
+5. Découpage de chaque page en passages adaptés au modèle (128 tokens, chevauchement de 20) : chaque passage garde sa **page**.
+6. Embeddings multilingues `paraphrase-multilingual-MiniLM-L12-v2`, calculés localement.
+7. Stockage du document, des passages et du fichier original, puis invalidation de l'index en mémoire.
+
+Les PDF scannés sans couche texte ne sont pas pris en charge (pas d'OCR).
+
+## 6. Moteur de recherche
+
+### Smart Search (`engines/retrieval/`)
+
+| Méthode | Principe |
+|---|---|
+| `mongo` | Recherche plein texte d'origine, au niveau document (`$text`) |
+| `bm25` | Okapi BM25 sur les passages (k1 = 1,5 ; b = 0,75), sans accents, mots vides retirés, racinisation légère |
+| `semantic` | Similarité cosinus entre la requête et les passages |
+| `hybrid` | Reciprocal Rank Fusion à poids égaux (k = 60) |
+| `adaptive` | RRF pondérée : le profil de la requête (guillemets, sigles, question en langage naturel, couverture du vocabulaire, rareté des termes) fixe la part lexicale λ ∈ [0,15 ; 0,85]. La décision est expliquée dans l'interface. |
+
+Le résumé et les mots-clés affichés dans la Bibliothèque sont calculés à l'import par `ai/analysis.py` : résumé extractif (phrases du document les plus centrales selon TF-IDF) et mots-clés TF-IDF. Aucun modèle génératif n'est utilisé.
+
+## 7. Évaluation
+
+Les mesures sont produites en exécutant réellement chaque méthode sur les documents importés, à partir du jeu annoté `evaluation/datasets/search_queries.json` :
+
+```bash
+python -m evaluation.runner            # pertinence et latence des cinq méthodes
 ```
 
-## 6. Base de données MongoDB
+Résultats sur le corpus du projet (18 documents, 42 requêtes annotées, stockage local intégré, embeddings fastembed/ONNX) :
 
-La base de données utilise principalement deux collections.
+| Méthode | P@1 | Recall@5 | MRR | nDCG@10 | Latence p50 |
+|---|---:|---:|---:|---:|---:|
+| Plein texte (`$text` local) | 0,619 | 0,615 | 0,662 | 0,645 | 2,5 ms |
+| BM25 | 0,810 | 0,819 | 0,851 | 0,823 | 0,5 ms |
+| Sémantique | 0,762 | 0,897 | 0,856 | 0,860 | 4,9 ms |
+| Hybride RRF | 0,857 | 0,915 | 0,917 | 0,906 | 5,3 ms |
+| Hybride adaptative | 0,857 | 0,915 | 0,913 | 0,903 | 5,4 ms |
 
-### Collection documents
+Selon un test de randomisation apparié, l'hybride adaptative dépasse nettement la recherche plein texte (Δ nDCG@10 = +0,26 ; p < 0,001) et BM25 (+0,08 ; p = 0,03). Elle ne se distingue pas significativement de la recherche sémantique (p = 0,13), ni de l'hybride RRF simple (Δ = −0,003 ; p = 0,81) : sur ce petit corpus, la pondération adaptative n'apporte pas de gain mesurable par rapport à la fusion à poids égaux.
 
-Contient les métadonnées et le contenu des documents :
+Les résultats complets sont consultables dans la page **Analytics & évaluation** (`evaluation/results/latest_search.json`).
 
-- Identifiant unique
-- Titre et nom du fichier
-- Format et catégorie
-- Texte intégral
-- Résumé automatique
-- Mots-clés
-- Nombre de mots
-- Taille du fichier
-- Empreinte SHA-256
-- Date de création
-- Date de modification
+## 8. Tests
 
-### Collection chunks
-
-Contient les passages vectorisés :
-
-- Identifiant du document associé
-- Position du passage
-- Contenu textuel
-- Embedding de 384 dimensions
-
-### Indexation
-
-Plusieurs index MongoDB sont utilisés :
-
-- Index unique sur l'empreinte SHA-256.
-- Index textuel pondéré sur le titre et le contenu.
-- Index sur la catégorie.
-- Index sur la date de création.
-- Index composé sur la catégorie et la date.
-- Index unique composé sur le document et la position du passage.
-
-Cette organisation permet de séparer les métadonnées documentaires des représentations vectorielles.
-
-## 7. Intelligence artificielle
-
-Le modèle utilisé est :
-
-`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
-
-Il s'agit d'un modèle préentraîné multilingue produisant des embeddings de 384 dimensions.
-
-Le modèle fonctionne localement sur CPU et ne nécessite aucune API externe pour effectuer les recherches.
-
-Aucun entraînement supplémentaire n'a été réalisé.
-
-La recherche sémantique repose sur le calcul de similarité cosinus entre le vecteur de la requête et les vecteurs des passages stockés dans MongoDB.
-
-Le classement vectoriel est effectué en Python.
-
-## 8. Installation
-
-### Prérequis
-
-- Python 3.11
-- Git
-- Docker Desktop
-- Connexion Internet pour l'installation des dépendances et le téléchargement initial du modèle
-
-### Cloner le dépôt
-
-```powershell
-git clone https://github.com/Ali9104/docusearch-ai.git
-cd docusearch-ai
+```bash
+python -m pytest -q
 ```
 
-L'accès au dépôt nécessite les autorisations appropriées.
+Les tests couvrent l'extraction, le découpage, BM25, la fusion RRF, l'analyseur de requêtes, les métriques, le stockage (MongoDB ou stockage local), la recherche de bout en bout, le rendu PDF et le démarrage de chaque page. Sans serveur MongoDB, les tests utilisent automatiquement le stockage local dans un dossier temporaire.
 
-### Créer un environnement virtuel
+## 9. Structure du projet
 
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```
+app.py                     point d'entrée Streamlit et navigation
+frontend/                  tableau de bord, composants partagés, style
+pages/                     Importation, Bibliothèque, Smart Search, Analytics,
+                           Paramètres
+backend/                   configuration, base de données, stockage local,
+                           dépôt, recherche plein texte, services
+processing/                extraction, découpage par page, rendu des pages PDF
+ai/                        embeddings, TF-IDF, résumé extractif et mots-clés
+engines/                   retrieval/ (BM25, sémantique, fusion, profil de requête)
+evaluation/                jeux annotés, métriques, exécution, résultats
+dataset/                   corpus de démonstration (18 documents, 6 catégories)
+tests/                     tests automatisés
 ```
 
-### Installer les dépendances
-
-```powershell
-python -m pip install -r requirements.txt
-```
-
-### Configurer les variables d'environnement
-
-```powershell
-Copy-Item .env.example .env
-```
-
-Renseigner le fichier `.env` avec une configuration locale :
-
-```env
-MONGO_URI=mongodb://localhost:27017/
-MONGO_DB_NAME=docusearch
-EMBEDDING_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-```
-
-Le fichier `.env` est exclu du dépôt Git.
-
-### Démarrer MongoDB
-
-```powershell
-docker compose up -d
-```
-
-### Initialiser la base de données
-
-```powershell
-python -m backend.database
-```
-
-### Importer le corpus documentaire
-
-```powershell
-python import_dataset.py
-```
-
-### Lancer l'application
-
-```powershell
-python -m streamlit run app.py
-```
-
-L'application est accessible à l'adresse :
-
-http://localhost:8501
-
-## 9. Corpus documentaire
-
-Le corpus pédagogique a été constitué pour tester les fonctionnalités de la plateforme.
-
-| Indicateur | Valeur |
-|---|---:|
-| Documents | 18 |
-| Fichiers PDF | 12 |
-| Fichiers TXT | 6 |
-| Catégories | 6 |
-| Mots analysés | 1 341 |
-| Passages vectorisés | 22 |
-| Dimensions des embeddings | 384 |
-
-Les catégories représentées sont :
-
-- Big Data
-- Cloud
-- Intelligence artificielle
-- NoSQL
-- Réseaux
-- Sécurité
-
-Le corpus contient des documents en français et en anglais.
-
-## 10. Interface utilisateur
-
-L'application comporte cinq pages principales :
-
-### Accueil
-
-Présentation de la plateforme, indicateurs principaux et accès aux fonctionnalités.
-
-### Importation
-
-Sélection des fichiers, catégorisation, analyse automatique, indexation et détection des doublons.
-
-### Bibliothèque
-
-Consultation des documents, résumés, mots-clés et textes intégraux. Modification et suppression des documents.
-
-### Recherche
-
-Recherche classique, recherche sémantique et comparaison des résultats avec mesure du temps de réponse.
-
-### Tableau de bord
-
-Visualisation des statistiques, répartition par catégorie et format, indicateurs documentaires et exportation CSV.
-
-## 11. Tests automatisés
-
-Exécuter la suite complète :
-
-```powershell
-python -m pytest tests/ -v --tb=short
-```
-
-### Résultats obtenus le 15 décembre 2026
-
-| Module | Tests exécutés | Réussis |
-|---|---:|---:|
-| Backend MongoDB | 31 | 31 |
-| Intelligence artificielle | 37 | 36 |
-| Extraction documentaire | 22 | 22 |
-| Intégration applicative | 20 | 20 |
-| Interface Streamlit | 5 | 5 |
-| Total | 115 | 114 |
-
-```text
-114 passed, 1 xfailed in 28.96s
-```
-
-- Taux de réussite : 99,13 %.
-- Aucun échec inattendu.
-- Un échec attendu concernant la pertinence du classement sémantique d'une requête liée au Cloud Computing.
-
-Les tests d'intégration utilisent des bases MongoDB temporaires et des composants IA simulés pour vérifier la logique applicative de manière reproductible.
-
-Des tests distincts utilisent également le véritable modèle préentraîné.
-
-## 12. Benchmark des recherches
-
-Exécuter :
-
-```powershell
-python benchmark_search.py
-```
-
-Six requêtes ont été utilisées pour comparer les deux méthodes.
-
-| Indicateur | Recherche classique | Recherche sémantique |
-|---|---:|---:|
-| Document attendu en première position | 5/6 | 4/6 |
-| Précision Top-1 | 83,33 % | 66,67 % |
-| Document attendu dans les trois premiers | 6/6 | 5/6 |
-| Temps moyen de réponse | 4,00 ms | 46,68 ms |
-
-La recherche classique présente de meilleures performances globales sur ce petit corpus.
-
-Cependant, la recherche sémantique apporte un avantage sur certaines formulations exprimant une idée sans reprendre directement les mots du document attendu.
-
-Par exemple, pour la requête « Transformer des phrases en vecteurs numériques », la recherche sémantique classe le document sur les embeddings en première position, contrairement à la recherche classique.
-
-Ces résultats restent propres au corpus et aux conditions expérimentales utilisés.
-
-## 13. Validation fonctionnelle
-
-Un scénario complet a été réalisé depuis l'interface :
-
-1. Importation d'un document TXT sur Docker.
-2. Détection d'une seconde importation identique.
-3. Consultation du résumé et des mots-clés.
-4. Modification du titre en « Introduction à Docker ».
-5. Recherche du document modifié.
-6. Suppression du document et de ses passages.
-7. Vérification des statistiques finales.
-
-| Indicateur | Avant | Après importation | Après suppression |
-|---|---:|---:|---:|
-| Documents | 18 | 19 | 18 |
-| Mots | 1 341 | 1 366 | 1 341 |
-| Passages | 22 | 23 | 22 |
-
-La recherche textuelle du document modifié a été réalisée en 3,06 ms.
-
-Le retour aux statistiques initiales confirme la cohérence des opérations réalisées.
-
-## 14. Limites et perspectives
-
-### Limites actuelles
-
-- Corpus expérimental de taille réduite.
-- Taille maximale de 10 Mo par fichier.
-- Absence de reconnaissance optique de caractères pour les PDF numérisés.
-- Pertinence sémantique dépendante du modèle préentraîné.
-- Calcul de similarité vectorielle effectué en Python.
-- Absence de système d'authentification multi-utilisateur.
-- Temps de chargement initial du modèle supérieur aux recherches suivantes.
-
-### Perspectives d'amélioration
-
-- Intégration d'une recherche hybride.
-- Utilisation d'un index vectoriel spécialisé.
-- Ajout de la reconnaissance optique de caractères.
-- Extension du corpus documentaire.
-- Gestion des utilisateurs et des permissions.
-- Évaluation sur un corpus plus volumineux.
-
-## 15. Équipe du projet
+## 10. Configuration
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `STORAGE_BACKEND` | `auto` | `auto`, `mongodb` ou `embedded` |
+| `MONGO_URI`, `MONGO_DB_NAME` | `mongodb://127.0.0.1:27017`, `docusearch` | Serveur MongoDB |
+| `LOCAL_DATA_DIR` | `./data/local_db` | Dossier du stockage local |
+| `EMBEDDING_MODEL`, `EMBEDDING_BACKEND` | MiniLM multilingue, `auto` | Modèle d'embeddings (ré-indexer après tout changement) |
+| `MAX_FILE_SIZE_MB` | `10` | Taille maximale d'un fichier |
+
+## 11. Limites
+
+- Pas d'OCR : les PDF scannés sans couche texte ne sont pas pris en charge.
+- La recherche vectorielle est exacte et calculée en mémoire. C'est adapté à quelques dizaines de milliers de passages ; au-delà, il faudrait un index vectoriel dédié (Atlas Vector Search, HNSW).
+- Le stockage local intégré convient à un seul processus et à un volume modéré ; MongoDB reste recommandé au-delà.
+- Le jeu d'évaluation est petit (42 requêtes) : les écarts entre méthodes proches ne sont pas significatifs.
+- Pas de gestion des utilisateurs.
+
+## 12. Équipe du projet
 
 Groupe 5
 
@@ -405,16 +166,4 @@ Groupe 5
 - Youssef Benayed
 - Mohamed Bakkouri
 
-Master Big Data, Intelligence Artificielle et Applications Avancées.
-
-Module : NoSQL.
-
-Année universitaire : 2026-2027.
-
-## 16. Conclusion
-
-DocuSearch AI illustre l'intégration d'une base de données NoSQL avec des techniques de traitement automatique du langage naturel.
-
-Le projet met en évidence la flexibilité du modèle documentaire de MongoDB, l'intérêt de l'indexation textuelle et les possibilités offertes par les représentations vectorielles.
-
-La plateforme constitue un prototype fonctionnel de recherche et de gestion documentaire intelligente.
+Master Big Data, Intelligence Artificielle et Applications Avancées — Module NoSQL — 2026-2027.

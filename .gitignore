@@ -22,6 +22,10 @@ models/
 # Données locales
 mongo_data/
 uploads/
+data/
+
+# Historique des évaluations (seuls les fichiers latest_*.json sont conservés)
+evaluation/results/*_20*.json
 
 # Logs
 *.log
@@ -32,3 +36,6 @@ Thumbs.db
 
 # Secrets Streamlit
 .streamlit/secrets.toml
+
+# Local embedding model cache
+.models/
