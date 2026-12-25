@@ -1,7 +1,10 @@
 streamlit
 pymongo
+mongomock
 pymupdf
+pypdf
 sentence-transformers
+fastembed
 scikit-learn
 numpy
 pandas

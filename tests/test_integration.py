@@ -3,11 +3,11 @@
 
 import uuid
 
-import pymupdf
 import pytest
 
 from backend import services, repository
 from backend.database import get_database
+from tests.pdf_utils import make_pdf
 
 
 @pytest.fixture(autouse=True)
@@ -104,15 +104,7 @@ def test_import_txt(imported_document):
 
 
 def test_import_pdf():
-    with pymupdf.open() as pdf:
-        page = pdf.new_page()
-
-        page.insert_text(
-            (72, 72),
-            "Cloud computing provides remote resources."
-        )
-
-        data = pdf.tobytes()
+    data = make_pdf("Cloud computing provides remote resources.")
 
     result = services.import_document(
         data,

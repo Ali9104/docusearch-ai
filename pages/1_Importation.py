@@ -3,17 +3,26 @@
 
 import streamlit as st
 
-from backend.services import import_document, get_statistics
+from pathlib import Path
+
+from backend.services import (
+    INDEX_VERSION,
+    count_documents_to_reindex,
+    get_statistics,
+    import_document,
+    import_folder,
+    reindex_documents,
+)
 from backend.repository import DuplicateDocumentError
 from backend.config import MAX_FILE_SIZE
+from frontend.components import page_header
 
+DATASET = Path(__file__).resolve().parent.parent / "dataset"
 
-st.title("Importation")
-st.caption("Enrichissez votre bibliothèque documentaire.")
-
-st.info(
-    "Chaque document est automatiquement analysé, résumé, "
-    "découpé en passages et indexé dans MongoDB."
+page_header(
+    "Importation",
+    "Enrichissez votre bibliothèque : extraction page par page, découpage, embeddings et indexation.",
+    eyebrow="Documents",
 )
 
 # Catégories disponibles
@@ -73,13 +82,13 @@ with st.container(border=True):
                 for file in files
             ],
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
         )
 
     submitted = st.button(
         "Importer et analyser",
         type="primary",
-        use_container_width=True,
+        width="stretch",
         disabled=not files or not category,
         icon=":material/upload_file:",
     )
@@ -119,7 +128,9 @@ if submitted and files:
                 "Document": file.name,
                 "Statut": "Importé",
                 "Mots": result["word_count"],
+                "Pages": result.get("page_count") or "—",
                 "Passages": result["chunk_count"],
+                "Langue": result.get("language") or "—",
                 "Détails": "Indexation réussie",
             })
 
@@ -183,7 +194,7 @@ if report:
     st.dataframe(
         report["results"],
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
     )
 
     if st.button("Consulter la bibliothèque"):
@@ -196,11 +207,14 @@ with st.expander("Comment sont traités mes documents ?"):
         """
         1. Validation du format et de la taille.
         2. Détection des doublons par empreinte SHA-256.
-        3. Extraction et nettoyage du texte.
-        4. Génération du résumé et des mots-clés.
-        5. Découpage en passages.
-        6. Génération des embeddings de 384 dimensions.
-        7. Stockage et indexation dans MongoDB.
+        3. Extraction **page par page** et nettoyage du texte (normalisation Unicode,
+           césures, espaces) ; détection de la langue et des métadonnées PDF.
+        4. Résumé extractif et mots-clés TF-IDF.
+        5. Découpage de chaque page en passages adaptés au modèle (chevauchement de 20 tokens) :
+           chaque passage garde son **numéro de page**.
+        6. Embeddings multilingues de 384 dimensions.
+        7. Stockage dans MongoDB (documents, passages, fichier original dans GridFS)
+           et mise à jour de l'index BM25 / vectoriel en mémoire.
         """
     )
 
@@ -208,3 +222,37 @@ with st.expander("Comment sont traités mes documents ?"):
         "Les PDF scannés sans couche textuelle ne sont "
         "pas pris en charge. Le système n'utilise pas d'OCR."
     )
+
+
+st.markdown("### Maintenance de l'index")
+left, right = st.columns(2)
+
+with left.container(border=True):
+    st.markdown("**Ré-indexer la bibliothèque**")
+    outdated = count_documents_to_reindex()
+    st.caption(
+        f"{outdated} document(s) indexé(s) avec un ancien découpage (sans numéros de page "
+        "ou sans séparation des titres et paragraphes). "
+        "La ré-indexation reconstruit les passages et les embeddings ; les métadonnées sont conservées."
+    )
+    scope = st.radio("Portée", ["Documents à mettre à jour", "Toute la bibliothèque"], horizontal=True)
+    if st.button("Ré-indexer", disabled=scope == "Documents à mettre à jour" and not outdated,
+                 icon=":material/sync:"):
+        from backend import repository
+        ids = None
+        if scope == "Documents à mettre à jour":
+            ids = [str(d["_id"]) for d in repository.iter_documents_with_content()
+                   if d.get("index_version", 1) < INDEX_VERSION]
+        bar = st.progress(0.0)
+        result = reindex_documents(ids, progress=lambda i, n, t: bar.progress(i / n, text=t))
+        st.success(f"{result['reindexed']} document(s) ré-indexé(s).")
+
+with right.container(border=True):
+    st.markdown("**Corpus de démonstration**")
+    st.caption("Importe les fichiers du dossier `dataset/` (le nom du sous-dossier devient la catégorie).")
+    if st.button("Importer le corpus du projet", icon=":material/library_add:"):
+        bar = st.progress(0.0)
+        report = import_folder(DATASET, progress=lambda i, n, t: bar.progress(i / n, text=t))
+        st.success(f"{report['imported']} importé(s), {report['duplicates']} doublon(s).")
+        for error in report["errors"]:
+            st.error(error)

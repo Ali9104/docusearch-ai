@@ -5,7 +5,7 @@ import re
 import numpy as np
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
-from ai.embeddings import clean_text
+from ai.embeddings import normalize_layout
 
 FRENCH_STOP_WORDS = """
 afin ai ainsi alors après assez au aucun aucune aujourd aussi autre autres aux
@@ -31,14 +31,16 @@ TOKEN_PATTERN = r"(?u)\b(?=\w*[^\W\d_])\w{2,}\b"
 
 
 def split_sentences(text: str) -> list[str]:
-    """Découpe un texte en phrases."""
+    """Découpe un texte en phrases.
+
+    Un simple retour à la ligne (fréquent dans les PDF) ne coupe pas la
+    phrase ; une fin de paragraphe ou de titre la coupe (voir normalize_layout).
+    """
     if not isinstance(text, str):
         raise TypeError("Le texte doit être une chaîne de caractères.")
     sentences = []
-    # Une ligne vide sépare deux paragraphes ; un simple retour à la ligne
-    # (fréquent dans les PDF) ne coupe pas la phrase.
-    for paragraph in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
-        for sentence in re.split(r"(?<=[.!?])\s+", clean_text(paragraph)):
+    for line in normalize_layout(text).split("\n"):
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
             if sentence:
                 sentences.append(sentence)
     return sentences
